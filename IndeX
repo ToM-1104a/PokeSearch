@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PokéDex</title>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Nunito+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--r:#d3202f;--bg:#e9ebee;--c:#fff;--t:#17181c;--m:#646a75;color-scheme:light}
+[data-d]{--bg:#101115;--c:#1d1f26;--t:#f2f3f5;--m:#9aa0ac;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:15px 'Nunito Sans',sans-serif;padding-bottom:90px}
+h1,h2,h3,nav,button{font-family:'Chakra Petch',sans-serif}
+header{background:var(--r);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;display:flex;gap:10px;align-items:center;border-bottom:6px solid #17181c}
+header h1{margin:0;flex:1;font-size:22px}
+.lens{width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#d6f6ff,#1ea7e1 45%,#075a85);border:4px solid #fff}
+.busy .lens{animation:p .6s infinite alternate}@keyframes p{to{filter:brightness(1.8)}}
+main{max-width:900px;margin:auto;padding:14px}
+button,select,input{font-size:15px;border:0;border-radius:10px;padding:10px 14px;background:var(--c);color:var(--t)}
+button,.btn{cursor:pointer;font-weight:700}
+.btn{display:inline-block;background:var(--r);color:#fff;border-radius:10px;padding:12px 16px}
+input:not([type=file]){width:100%}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px}
+.card{background:var(--c);border-radius:14px;padding:8px;text-align:center;cursor:pointer;border:0;color:var(--t)}
+.card img{width:100%;aspect-ratio:1;object-fit:contain}
+.card b{display:block;text-transform:capitalize}.card small{color:var(--m);display:block}
+.panel{background:var(--c);border-radius:14px;padding:14px;margin:10px 0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#17181c;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:#aaa;border-radius:0;padding:8px 0;font-size:12px}
+nav button span{display:block;font-size:20px}nav .on{color:#fff;box-shadow:inset 0 4px var(--r)}
+progress{width:100%;accent-color:var(--r)}
+dialog{border:6px solid var(--r);border-radius:18px;background:var(--bg);color:var(--t);width:min(560px,94vw);max-height:90vh}
+.s{display:grid;grid-template-columns:90px 34px 1fr;gap:6px;align-items:center}
+.s i{height:9px;background:var(--r);border-radius:9px}
+.new{animation:n .8s}@keyframes n{from{transform:scale(.2) rotate(-20deg);filter:brightness(0)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<header><div class="lens"></div><h1>PokéDex</h1><button onclick="theme()" aria-label="Alternar tema">◐</button></header>
+<main id="app">Carregando…</main>
+<nav id="nav"></nav>
+<dialog id="dlg"></dialog>
+<script>
+const $=s=>document.querySelector(s),API='https://pokeapi.co/api/v2/',ART='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
+const load=(k,d)=>{try{return JSON.parse(localStorage[k])??d}catch{return d}},save=(k,v)=>{try{localStorage[k]=JSON.stringify(v)}catch{alert('Não foi possível salvar neste navegador.')}};
+let col=load('col',{}),hist=load('hist',[]),seen=load('seen',{}),names=[],types={},tab='home',mem={},found=[];
+const TYPES='normal fire water electric grass ice fighting poison ground flying psychic bug rock ghost dragon dark steel fairy'.split(' ');
+const PT=Object.fromEntries(TYPES.map((t,i)=>[t,'Normal Fogo Água Elétrico Planta Gelo Lutador Venenoso Terra Voador Psíquico Inseto Pedra Fantasma Dragão Sombrio Aço Fada'.split(' ')[i]]));
+const ENDS=[151,251,386,493,649,721,809,905,1025],REG='Kanto Johto Hoenn Sinnoh Unova Kalos Alola Galar/Hisui Paldea'.split(' ');
+const range=s=>s.split(' ').flatMap(x=>{const[a,b=a]=x.split('-').map(Number);return Array.from({length:b-a+1},(_,i)=>a+i)});
+const LEG=range('144-146 150 243-245 249 250 377-384 480-488 638-646 716-718 772 773 785-792 800 888-892 894-898 905 1001-1004 1007 1008 1014-1017 1024');
+const MYTH=range('151 251 385 386 489-494 647-649 719-721 801 802 807-809 893 1025');
+const gen=id=>ENDS.findIndex(e=>id<=e)+1;
+const idOf=u=>+u.split('/').filter(Boolean).pop();
+const nm=id=>names[id-1]||'#'+id;
+async function j(path){const u=path.startsWith('http')?path:API+path;if(mem[u])return mem[u];
+ let c,r;try{c=await caches.open('dex');r=await c.match(u)}catch{}
+ if(!r){r=await fetch(u);if(!r.ok)throw Error('PokéAPI respondeu '+r.status);if(c)c.put(u,r.clone()).catch(()=>{})}
+ return mem[u]=await r.json()}
+const img=(id,c='')=>`<img class="${c}" loading="lazy" src="${ART}other/official-artwork/${id}.png" alt="${nm(id)}" onerror="this.style.opacity=.15">`;
+const card=(id,extra='')=>`<button class="card" onclick="openP(${id})">${img(id)}<small>#${String(id).padStart(4,'0')}</small><b>${nm(id)}</b><small>${(types[id]||[]).map(t=>PT[t]).join(' / ')}</small><small>${extra}</small></button>`;
+const grid=(a,f=card)=>a.length?`<div class="grid">${a.map(x=>f(x)).join('')}</div>`:'<p>Nada aqui ainda. Escaneie ou pesquise um Pokémon.</p>';
+const opts=(a,label)=>`<option value="">${label}</option>`+a.map(([v,t])=>`<option value="${v}">${t}</option>`).join('');
+const gens=opts(REG.map((r,i)=>[i+1,`Geração ${i+1} (${r})`]),'Geração/Região');
+const typeOpts=opts(TYPES.map(t=>[t,PT[t]]),'Tipo');
+function go(t){tab=t;$('#nav').innerHTML=[['home','⌂','Início'],['scan','◎','Scanner'],['dex','▤','Pokédex'],['col','★','Coleção'],['exp','✦','Explorar']].map(([k,i,l])=>`<button class="${k==t?'on':''}" onclick="go('${k}')"><span>${i}</span>${l}</button>`).join('');V[t]();scrollTo(0,0)}
+const app=h=>$('#app').innerHTML=h;
+const V={
+home(){const day=Math.floor(Date.now()/864e5)*7919%1025+1;app(`<h2>Olá, treinador!</h2>
+<input placeholder="Nome ou número, depois Enter" onchange="go('dex');$('#q').value=this.value;buscar()">
+<div class="row"><button class="btn" onclick="go('scan')">◎ Escanear</button><button onclick="go('col')">Coleção e conquistas</button><button onclick="rand()">Aleatório</button></div>
+<div class="panel"><b>${Object.keys(col).length}</b> registrados na coleção<br><b>${Object.keys(seen).length}</b> descobertos pelo scanner</div>
+<h3>Destaque do dia</h3>${grid([day])}<h3>Últimos escaneados</h3>${grid([...new Set(hist.map(h=>h.id))].slice(0,4))}`)},
+scan(){app(`<h2>Scanner</h2><div class="row"><label class="btn">📷 Câmera<input type="file" accept="image/*" capture="environment" hidden onchange="scan(this.files[0])"></label><label class="btn">🖼 Galeria / captura<input type="file" accept="image/*" hidden onchange="scan(this.files[0])"></label></div>
+<div id="res"></div><details class="panel" ${load('key','')?'':'open'}><summary>Configurar a IA</summary><p>Crie uma chave em platform.claude.com e cole aqui. Ela fica só neste aparelho, a imagem é enviada à Anthropic e cada leitura é cobrada na sua conta.</p><input type="password" placeholder="Chave da API" value="${load('key','').replace(/"/g,'')}" onchange="save('key',this.value.trim())"></details>
+<h3>Histórico</h3>${hist.map((h,i)=>`<div class="panel row"><img width="48" height="48" src="${ART}${h.id}.png" alt=""><span onclick="openP(${h.id})"><b>${nm(h.id)}</b><br><small>${new Date(h.d).toLocaleString('pt-BR')}, identificado ${seen[h.id]||1}×</small></span><button onclick="hist.splice(${i},1);save('hist',hist);go('scan')">Apagar</button></div>`).join('')||'<p>Sem registros.</p>'}${hist.length?`<button onclick="if(confirm('Limpar todo o histórico?')){hist=[];save('hist',hist);go('scan')}">Limpar histórico</button>`:''}`)},
+dex(){app(`<h2>Pokédex</h2><input id="q" placeholder="Nome ou número" oninput="buscar()"><div class="row"><select id="ft" onchange="buscar()">${typeOpts}</select><select id="fg" onchange="buscar()">${gens}</select><input id="fa" placeholder="Habilidade em inglês (ex.: static)" onchange="buscar()"><select id="fo" onchange="buscar()"><option value="n">Por número</option><option value="a">Por nome</option></select></div><div id="out"></div>`);buscar()},
+col(){const ids=Object.keys(col).map(Number),types1=TYPES.some(t=>{const all=Object.keys(types).filter(i=>types[i].includes(t));return all.length&&all.every(i=>col[i])});
+const ach=[['Primeiro escaneado',Object.keys(seen).length>0],['10 descobertos',ids.length>=10],['50 descobertos',ids.length>=50],['Primeiro lendário',ids.some(i=>LEG.includes(i))],['3 gerações diferentes',new Set(ids.map(gen)).size>=3],['Um tipo completo',types1]];
+app(`<h2>Minha Coleção</h2><p>${ids.length} de 1025 (${(ids.length/10.25).toFixed(1)}%)</p><progress max="1025" value="${ids.length}"></progress>
+<form class="row" onsubmit="event.preventDefault();const i=findId(this.a.value);i?(add(i),go('col')):alert('Pokémon não encontrado')"><input name="a" placeholder="Adicionar por nome ou número"><button>Adicionar</button></form>
+<div class="row"><input id="cq" placeholder="Pesquisar na coleção" oninput="mine()"><select id="cs" onchange="mine()"><option value="id">Número e geração</option><option value="nm">Nome</option><option value="tp">Tipo</option><option value="fav">Favoritos primeiro</option></select></div><div id="mine"></div>
+<h3>Conquistas</h3>${ach.map(([a,ok])=>`<div class="panel" style="opacity:${ok?1:.45}">${ok?'🏆':'🔒'} ${a}</div>`).join('')}`);mine()},
+exp(){app(`<h2>Explorar</h2><div class="row"><button class="btn" onclick="rand()">Pokémon aleatório</button><button onclick="show(LEG)">Lendários</button><button onclick="show(MYTH)">Míticos</button><button onclick="formas(/-mega/)">Megaevoluções</button><button onclick="formas(/-gmax/)">Gigamax</button><button onclick="formas(/-(alola|galar|hisui|paldea)/)">Formas regionais</button></div>
+<div class="row"><select onchange="go('dex');$('#fg').value=this.value;buscar()">${gens}</select><select onchange="go('dex');$('#ft').value=this.value;buscar()">${typeOpts}</select></div><p>Abra uma ficha para ver a linha evolutiva, as formas alternativas e as curiosidades.</p><div id="out"></div>`)}};
+function mine(){const q=$('#cq').value.toLowerCase(),s=$('#cs').value;let a=Object.keys(col).map(Number).filter(i=>nm(i).includes(q)||String(i)==q);
+a.sort((x,y)=>s=='nm'?nm(x).localeCompare(nm(y)):s=='tp'?String(types[x]).localeCompare(String(types[y])):s=='fav'?!!col[y].fav-!!col[x].fav:x-y);
+$('#mine').innerHTML=grid(a,i=>card(i,`${col[i].fav?'★ ':''}${col[i].scan?'◎ ':''}${new Date(col[i].d).toLocaleDateString('pt-BR')}`))}
+function show(ids,n=40){$('#out').innerHTML=grid(ids.slice(0,n))+(ids.length>n?'<div class="row"><button id="more">Ver mais</button></div>':'');if(ids.length>n)$('#more').onclick=()=>show(ids,n+40)}
+let seq=0;
+async function buscar(){const me=++seq,q=$('#q').value.trim().toLowerCase(),t=$('#ft').value,g=+$('#fg').value,a=$('#fa').value.trim().toLowerCase().replace(/ /g,'-');
+let ids=names.map((_,i)=>i+1).filter(i=>(!q||nm(i).includes(q)||i==+q)&&(!t||types[i]?.includes(t))&&(!g||gen(i)==g));
+if(a)try{const s=new Set((await j('ability/'+encodeURIComponent(a))).pokemon.map(p=>idOf(p.pokemon.url)));ids=ids.filter(i=>s.has(i))}catch{ids=[]}
+if(me!=seq||tab!='dex')return;if($('#fo').value=='a')ids.sort((x,y)=>nm(x).localeCompare(nm(y)));show(ids)}
+async function formas(re){$('#out').textContent='Carregando…';try{const r=(await j('pokemon?limit=2000')).results.filter(p=>re.test(p.name));$('#out').innerHTML=grid(r,p=>`<button class="card" onclick="openP(${idOf(p.url)})">${img(idOf(p.url))}<b>${p.name.replace(/-/g,' ')}</b></button>`)}catch(e){$('#out').textContent='Sem conexão. Tente de novo.'}}
+const findId=v=>{v=v.trim().toLowerCase();return names[+v-1]?+v:names.indexOf(v)+1};
+const rand=()=>openP(1+Math.random()*1025|0);
+function add(id,scanned){col[id]={d:Date.now(),fav:false,...col[id]};if(scanned)col[id].scan=true;save('col',col)}
+function theme(){const d=document.body.toggleAttribute('data-d');save('dark',d)}
+async function openP(id){const d=$('#dlg');d.innerHTML='Carregando…';if(!d.open)d.showModal();const close='<button onclick="$(\'#dlg\').close();tab!=\'dex\'&&tab!=\'exp\'&&go(tab)">Fechar</button>';
+try{const p=await j('pokemon/'+id),s=await j(p.species.url),ev=await j(s.evolution_chain.url),rel=await Promise.all(p.types.map(t=>j(t.type.url))),ab=p.abilities;
+const mult=Object.fromEntries(TYPES.map(t=>[t,1]));rel.forEach(r=>{const x=r.damage_relations;[['double_damage_from',2],['half_damage_from',.5],['no_damage_from',0]].forEach(([k,m])=>x[k].forEach(t=>mult[t.name]*=m))});
+const eff=f=>TYPES.filter(t=>f(mult[t])).map(t=>`${PT[t]} ×${mult[t]}`).join(', ')||'nenhuma';
+const chain=n=>nmBtn(idOf(n.species.url))+(n.evolves_to.length?' → '+n.evolves_to.map(chain).join(' | '):''),nmBtn=i=>`<button onclick="openP(${i})">${nm(i)}</button>`;
+const txt=(s.flavor_text_entries.find(f=>f.language.name=='en')?.flavor_text||'').replace(/\s+/g,' '),sp=s.id,c=col[sp];
+d.innerHTML=`${close}<div style="text-align:center"><h2 style="text-transform:capitalize">#${sp} ${p.name}</h2><img width="220" src="${p.sprites.other['official-artwork'].front_default||''}" alt="${p.name}"><img width="96" src="${p.sprites.front_default||''}" alt="Sprite"><p><b>${p.types.map(t=>PT[t.type.name]).join(' / ')}</b></p></div>
+<div class="row"><button class="btn" onclick="${c?`delete col[${sp}]`:`add(${sp})`};save('col',col);openP(${id})">${c?'Remover da coleção':'Salvar na coleção'}</button>${c?`<button onclick="col[${sp}].fav=!col[${sp}].fav;save('col',col);openP(${id})">${c.fav?'★ Favorito':'☆ Favoritar'}</button>`:''}</div>
+<div class="panel">${p.height/10} m, ${p.weight/10} kg<br>Categoria: ${s.genera.find(g=>g.language.name=='en')?.genus||'?'}<p lang="en">${txt}</p>Habilidades: ${ab.filter(a=>!a.is_hidden).map(a=>a.ability.name).join(', ')}<br>Oculta: ${ab.filter(a=>a.is_hidden).map(a=>a.ability.name).join(', ')||'nenhuma'}<br>Origem: ${REG[gen(sp)-1]}, geração ${gen(sp)}<br>Habitat: ${s.habitat?.name||'não informado'}</div>
+<div class="panel">${p.stats.map((x,i)=>`<div class="s"><span>${['HP','Ataque','Defesa','Atq. esp.','Def. esp.','Velocidade'][i]}</span><b>${x.base_stat}</b><i style="width:${x.base_stat/2.55}%"></i></div>`).join('')}</div>
+<div class="panel"><b>Fraquezas:</b> ${eff(m=>m>1)}<br><b>Resistências e imunidades:</b> ${eff(m=>m<1)}</div>
+<div class="panel"><b>Evolução</b><div>${chain(ev.chain)}</div></div>
+<div class="panel"><b>Formas</b><div class="row">${s.varieties.map(v=>`<button onclick="openP(${idOf(v.pokemon.url)})">${v.pokemon.name}</button>`).join('')}</div>Curiosidades: taxa de captura ${s.capture_rate}/255${s.is_legendary?', lendário':''}${s.is_mythical?', mítico':''}${s.is_baby?', Pokémon bebê':''}.<p><a style="color:inherit" target="_blank" rel="noopener" href="https://bulbapedia.bulbagarden.net/wiki/${encodeURIComponent(nm(sp))}_(Pok%C3%A9mon)">Ver aparições no anime (Bulbapedia)</a></p></div>`}
+catch(e){d.innerHTML=close+`<p>Não foi possível carregar. Verifique a conexão.</p><button onclick="openP(${id})">Tentar de novo</button>`}}
+async function scan(file){if(!file)return;const out=$('#res'),key=load('key','');if(!key){out.innerHTML='<p>Cole sua chave em “Configurar a IA” antes de escanear.</p>';return}
+document.body.classList.add('busy');out.textContent='Analisando imagem…';
+try{const b=await createImageBitmap(file),k=Math.min(1,1200/Math.max(b.width,b.height)),cv=document.createElement('canvas');cv.width=b.width*k;cv.height=b.height*k;cv.getContext('2d').drawImage(b,0,0,cv.width,cv.height);const url=cv.toDataURL('image/jpeg',.85);
+const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:3000,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:url.split(',')[1]}},{type:'text',text:'Identifique os Pokémon visíveis nesta imagem (anime, jogo ou objeto). Responda só com JSON: [{"id":número da Pokédex Nacional,"confidence":0 a 100}]. Liste cada Pokémon visível e, se houver dúvida, as alternativas parecidas. Sem Pokémon: [].'}]}]})});
+const data=await r.json();if(!r.ok)throw Error(r.status==401?'Chave inválida.':data.error?.message||r.status);
+const text=data.content.filter(c=>c.type=='text').map(c=>c.text).join('');
+found=JSON.parse(text.match(/\[[\s\S]*\]/)[0]).filter(x=>names[x.id-1]).map(x=>({id:+x.id,c:Math.round(x.confidence)||0}));
+out.innerHTML=`<img src="${url}" alt="Imagem enviada" style="max-width:100%;border-radius:12px"><p>${found.length?'Toque para registrar o Pokémon correto:':'Nenhum Pokémon reconhecido. Tente um recorte mais próximo.'}</p><div class="grid">${found.map(x=>`<button class="card" onclick="register(${x.id})">${img(x.id)}<b>${nm(x.id)}</b><small>${x.c}% de confiança (estimada)</small></button>`).join('')}</div>`;
+if(found.length==1&&found[0].c>=85)register(found[0].id)}
+catch(e){out.textContent='Falha na leitura: '+e.message}
+document.body.classList.remove('busy')}
+function register(id){add(id,true);seen[id]=(seen[id]||0)+1;hist=[{id,d:Date.now()},...hist].slice(0,100);save('seen',seen);save('hist',hist);
+const d=$('#dlg');d.innerHTML=`<div style="text-align:center">${img(id,'new')}<h2>${nm(id)} registrado!</h2><button class="btn" onclick="openP(${id})">Ver ficha</button> <button onclick="$('#dlg').close()">Continuar</button></div>`;if(!d.open)d.showModal()}
+async function start(){if(load('dark',matchMedia('(prefers-color-scheme:dark)').matches))document.body.setAttribute('data-d','');
+try{names=(await j('pokemon-species?limit=1025')).results.map(x=>x.name);
+(await Promise.all(TYPES.map(t=>j('type/'+t)))).forEach((r,i)=>r.pokemon.forEach(p=>{const id=idOf(p.pokemon.url);(types[id]??=[])[p.slot-1]=TYPES[i]}));go('home')}
+catch(e){app('<p>Não foi possível carregar a PokéAPI. Verifique a conexão.</p><button class="btn" onclick="start()">Tentar de novo</button>')}}
+start();
+</script></body></html>
